@@ -17,3 +17,16 @@ for (const { teks, peluang } of baca('./contoh-uji.json')) {
   }
 }
 console.log('Hitungan di web sama dengan model Python')
+
+// Pembaca CSV untuk fitur Upload CSV
+import { bacaJudulCsv } from './src/csv.ts'
+assert.deepEqual(bacaJudulCsv('\uFEFFno,Judul\r\n1,"Harga BBM naik, warga antre"\r\n2,"Kata ""ajaib"" di film"\r\n3,\r\n'), [
+  'Harga BBM naik, warga antre',
+  'Kata "ajaib" di film',
+])
+assert.deepEqual(bacaJudulCsv('judul;sumber\nTimnas menang 2-0;kompas\n'), ['Timnas menang 2-0'])
+assert.deepEqual(bacaJudulCsv('Timnas menang, lolos ke final\n\nHarga emas turun\n'), [
+  'Timnas menang, lolos ke final',
+  'Harga emas turun',
+])
+console.log('Pembaca CSV benar')
