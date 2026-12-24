@@ -19,26 +19,35 @@ function bersihkanTeks(teks: string, stopword: string[]): string[] {
     .filter((kata) => kata.length > 1 && !stopword.includes(kata))
 }
 
+export type NilaiKata = { kata: string; tfidf: number }
+
+/**
+ * Kata setelah dibersihkan (tanpa duplikat), dan nilai TF-IDF kata yang dikenal model.
+ * TF-IDF: (1 + ln(jumlah kemunculan)) x IDF, lalu dibagi panjang vektornya.
+ */
+export function hitungTfidf(model: Model, teks: string): { token: string[]; nilai: NilaiKata[] } {
+  const jumlah = new Map<string, number>()
+  for (const kata of bersihkanTeks(teks, model.stopword)) jumlah.set(kata, (jumlah.get(kata) ?? 0) + 1)
+  const nilai = [...jumlah]
+    .filter(([kata]) => Object.hasOwn(model.kata, kata))
+    .map(([kata, n]) => ({ kata, tfidf: (1 + Math.log(n)) * model.kata[kata][0] }))
+  const panjang = Math.sqrt(nilai.reduce((total, { tfidf }) => total + tfidf * tfidf, 0))
+  return { token: [...jumlah.keys()], nilai: nilai.map(({ kata, tfidf }) => ({ kata, tfidf: tfidf / panjang })) }
+}
+
+/** Sumbangan satu kata ke skor sebuah kategori: nilai TF-IDF x bobot Logistic Regression. */
+export const kontribusi = (model: Model, { kata, tfidf }: NilaiKata, kategori: string) =>
+  tfidf * model.kata[kata][model.kelas.indexOf(kategori) + 1]
+
 /** Semua kategori, diurutkan dari peluang tertinggi. `null` jika tidak ada kata yang dikenal model. */
 export function tebakKategori(model: Model, teks: string): Tebakan[] | null {
-  const jumlah = new Map<string, number>()
-  for (const kata of bersihkanTeks(teks, model.stopword)) {
-    if (Object.hasOwn(model.kata, kata)) jumlah.set(kata, (jumlah.get(kata) ?? 0) + 1)
-  }
-  if (jumlah.size === 0) return null
-
-  // TF-IDF: (1 + ln(jumlah kemunculan)) x IDF, lalu dibagi panjang vektornya.
-  const skor = model.kelas.map(() => 0)
-  let kuadrat = 0
-  for (const [kata, n] of jumlah) {
-    const [idf, ...bobot] = model.kata[kata]
-    const nilai = (1 + Math.log(n)) * idf
-    kuadrat += nilai * nilai
-    bobot.forEach((b, i) => (skor[i] += nilai * b))
-  }
+  const { nilai } = hitungTfidf(model, teks)
+  if (nilai.length === 0) return null
 
   // Logistic Regression: skor tiap kelas diubah menjadi peluang dengan softmax.
-  const pangkat = skor.map((s, i) => Math.exp(s / Math.sqrt(kuadrat) + model.intersep[i]))
+  const pangkat = model.kelas.map((kategori, i) =>
+    Math.exp(nilai.reduce((skor, n) => skor + kontribusi(model, n, kategori), model.intersep[i])),
+  )
   const total = pangkat.reduce((a, b) => a + b)
   return model.kelas
     .map((kategori, i) => ({ kategori, peluang: pangkat[i] / total }))
